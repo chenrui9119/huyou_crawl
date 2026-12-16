@@ -21,7 +21,7 @@ from common import load_cookie, cookie_header, write_items_csv, save_json  # noq
 from xhs_utils.xhs_auth import XHSPcAuth  # noqa: E402
 from apis.xhs_pc_apis import XHS_Apis  # noqa: E402
 
-KEYWORD = "XX大学"
+KEYWORD = (os.environ.get("YUQING_KEYWORDS") or os.environ.get("YUQING_KEYWORD") or "XX大学").split(",")[0].strip() or "XX大学"
 COMMENT_TOP_N = 15
 
 

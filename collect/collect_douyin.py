@@ -23,7 +23,7 @@ from common import load_cookie, cookie_header, parse_proxy, write_items_csv, sav
 from dy_apis.douyin_api import DouyinAPI  # noqa: E402  (先导入，避免 builder.auth 循环依赖)
 from builder.auth import DouyinAuth  # noqa: E402
 
-KEYWORDS = ["XX大学"]
+KEYWORDS = [k.strip() for k in os.environ.get("YUQING_KEYWORDS", "XX大学").split(",") if k.strip()]
 PER_SORT = 40
 COMMENT_TOP_N = 15
 

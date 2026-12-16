@@ -16,7 +16,7 @@ from common import (load_cookie, cookie_header, parse_proxy, strip_html,
 
 import requests
 
-KEYWORDS = ["XX大学"]
+KEYWORDS = [k.strip() for k in os.environ.get("YUQING_KEYWORDS", "XX大学").split(",") if k.strip()]
 MAX_PAGES = 20
 COMMENTS_TOP_N = 30
 

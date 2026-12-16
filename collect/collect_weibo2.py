@@ -18,7 +18,7 @@ from common import load_cookie, cookie_header, strip_html, save_json  # noqa: E4
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36")
-KEYWORDS = ["XX大学"]
+KEYWORDS = [k.strip() for k in os.environ.get("YUQING_KEYWORDS", "XX大学").split(",") if k.strip()]
 START, END = "2026-12-09", "2026-12-16"
 MAX_PAGES = 6
 
