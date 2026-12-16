@@ -21,6 +21,7 @@ import json
 import re
 import sys
 import urllib.request
+from urllib.parse import unquote_plus
 from datetime import datetime
 from pathlib import Path
 
@@ -72,7 +73,7 @@ def decode_expiry(platform: str, cookies: dict) -> str:
         if alf and alf.isdigit():
             return f"ALF 到期 {datetime.fromtimestamp(int(alf)):%Y-%m-%d %H:%M}"
     if platform == "douyin":
-        sg = cookies.get("sid_guard", "")
+        sg = unquote_plus(cookies.get("sid_guard", ""))
         parts = sg.split("|")
         if len(parts) >= 4:
             return f"sid_guard 有效期至 {parts[3]}"
