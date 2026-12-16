@@ -61,19 +61,30 @@ collect/
   collect_huyou.py    狐友圈子采集（帖子+评论+楼中楼）
   huyou_lib/          狐友签名/会话层（vendored, MIT）
   collect_weibo*.py   微博搜索采集（可选）
-  collect_douyin.py   抖音采集（可选）
-  collect_xhs.py      小红书采集（可选）
+  collect_douyin.py   抖音采集壳（可选，引擎见 repos/DouYin_Spider）
+  collect_xhs.py      小红书采集壳（可选，引擎见 repos/Spider_XHS）
   digest.py           多平台汇总生成 digest.md（可选）
+repos/                第三方爬虫引擎与参考项目（vendored，许可见下）
+  DouYin_Spider/      抖音引擎（collect_douyin.py 的运行时依赖）
+  Spider_XHS/         小红书引擎（collect_xhs.py 的运行时依赖）
+  weibo-crawler/      微博爬虫（仅参考，本仓库代码未引用）
+gh/                   上述项目上游 README 快照（离线备查，纯文档）
 cookies/              登录态（不入库）
 data/                 采集产出
 ```
 
 ## 许可
 
-仓库整体以 GPL-3.0 发布（见 `LICENSE`，Copyright (c) 2026 Chen Rui）。
-`huyou_lib` 衍生自 fishOfOUC/huyou-mcp（MIT © 2026 fishOfOUC）——MIT 代码可并入
-GPL 作品，原版权声明保留；接口协议参考资料：[XxxGBRCxxX/haut-protocol](https://github.com/XxxGBRCxxX/haut-protocol)。
+自研部分（`collect/` 各脚本及本仓库文档）以 GPL-3.0 发布（见 `LICENSE`，
+Copyright (c) 2026 Chen Rui）。
 
-`repos/` 下为参考用的第三方项目（cv-cat/Douyin_Spider、cv-cat/Spider_XHS、
-dataabc/weibo-crawler），版权归原作者：Spider_XHS 上游 README 标注 MIT，
-另两个上游未见明确 LICENSE 文件，仅作本地运行参考。
+以下第三方内容版权归原作者，不适用本仓库许可：
+
+- `repos/DouYin_Spider`、`repos/Spider_XHS`（cv-cat）：抖音/小红书采集脚本的
+  运行时依赖；上游均未见 LICENSE 文件（Spider_XHS 上游 README 标注 MIT）；
+- `repos/weibo-crawler`（dataabc）：仅参考，本仓库代码未引用；上游未见 LICENSE 文件；
+- `collect/huyou_lib/`：衍生自 fishOfOUC/huyou-mcp（MIT © 2026 fishOfOUC），
+  MIT 代码可并入 GPL 作品，原版权声明保留；
+- `gh/`：上述项目上游 README 快照，纯离线备查。
+
+接口协议参考资料：[XxxGBRCxxX/haut-protocol](https://github.com/XxxGBRCxxX/haut-protocol)。
