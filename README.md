@@ -70,5 +70,9 @@ data/                 采集产出
 
 ## 许可
 
-自研部分 MIT；`huyou_lib` 衍生自 fishOfOUC/huyou-mcp（MIT © 2026 fishOfOUC）；
+自研部分 MIT（见 `LICENSE`）；`huyou_lib` 衍生自 fishOfOUC/huyou-mcp（MIT © 2026 fishOfOUC）；
 接口协议参考资料：[XxxGBRCxxX/haut-protocol](https://github.com/XxxGBRCxxX/haut-protocol)。
+
+`repos/` 下为参考用的第三方项目（cv-cat/Douyin_Spider、cv-cat/Spider_XHS、
+dataabc/weibo-crawler），版权归原作者：Spider_XHS 上游 README 标注 MIT，
+另两个上游未见明确 LICENSE 文件，仅作本地运行参考。
