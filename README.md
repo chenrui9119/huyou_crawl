@@ -125,3 +125,11 @@ python collect/collect_weibo2.py "${window[@]}"
 ## 小红书候选笔记
 
 `fetch_xhs_dig.py` 默认使用 `data/xhs_raw.json`，文件缺失或列表为空时尝试本地 `data/xhs_raw_am.json`。也可用 `YUQING_XHS_RAW_FILE` 指定单一快照。候选 ID 与快照零匹配时保留原结果。旧快照中的登录相关信息可能已经失效。
+
+## 小红书质量检查
+
+运行 `python collect/collect_xhs.py --days 7 --cutoff 08:00`。搜索来源只覆盖平台最近一周，自定义窗口仅在本地过滤，不能补齐更早的历史。无发布时间的候选保留并标为 `unknown`，不可算作本期已确认帖子。`--comment-top 0` 可关闭评论，默认最多选 15 篇，每篇仅取首屏。评论数相同的非空样本在本机 SQLite 中最多复用 24 小时。
+
+每次先检查 `data/xhs_quality.json` 的 started、start、end 和 status。只有本轮 `ok` 才读取 `xhs_raw.json`。登录失效、平台限制、响应异常或零候选返回 2，保留旧快照。部分结果另存 `xhs_partial.json`，仅在本轮 partial 时供核查。不要自动循环重试。其他平台请独立运行，避免用 `&&` 串联。旧快照与原始 JSON 含敏感字段，请勿公开。
+
+离线回归测试使用 `python -m unittest discover -s tests`，需要安装各采集器的运行依赖。

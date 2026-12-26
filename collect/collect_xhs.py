@@ -4,23 +4,25 @@
 输出: data/xhs_raw.json, data/xhs_items.csv
 """
 import os
-import re
+import argparse
+from contextlib import closing
+from pathlib import Path
 import sys
 import time
 import random
-from datetime import datetime, timedelta
+from datetime import datetime
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.join(BASE, "repos", "Spider_XHS")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-os.chdir(REPO)  # Spider_XHS 以包内相对路径找资源，切到仓库目录最稳
 
-from common import (load_cookie, cookie_header, write_items_csv, save_json,
+
+from common import (load_cookie, cookie_header, write_items_csv, DATA,
                     is_person_kw, person_hit)  # noqa: E402
 
-from xhs_utils.xhs_auth import XHSPcAuth  # noqa: E402
-from apis.xhs_pc_apis import XHS_Apis  # noqa: E402
+from report_window import CST, add_options, parse_window
+from xhs_quality import Cache, dump, publish, reason, sample, timestamp
 
 KEYWORDS = [k.strip() for k in (os.environ.get("YUQING_KEYWORDS")
                                or os.environ.get("YUQING_KEYWORD")
@@ -43,7 +45,7 @@ def norm_note(note):
 
     # 时间：优先 note_card 内的时间字段；否则留空人工判断
     t = (card.get("time") or card.get("publish_time")
-         or card.get("last_update_time") or "")
+         or "")
     return {
         "platform": "xiaohongshu",
         "id": note.get("id") or note.get("note_id") or card.get("note_id") or "",
@@ -62,78 +64,99 @@ def norm_note(note):
     }
 
 
-def main():
-    cookie = cookie_header(load_cookie("xhs"))
-    pc = XHSPcAuth.from_cookie(cookie)
-    api = XHS_Apis(pc)
+def client():
+    os.chdir(REPO)
+    from xhs_utils.xhs_auth import XHSPcAuth
+    from apis.xhs_pc_apis import XHS_Apis
+    return XHS_Apis(XHSPcAuth.from_cookie(cookie_header(load_cookie("xhs"))))
+
+
+def run(window, folder, factory, limit):
+    quality = folder / "xhs_quality.json"
+    q = dict(status="running", stage="login", started=datetime.now(CST).isoformat(),
+             start=window.start.isoformat(), end=window.end.isoformat(),
+             keywords=len(KEYWORDS), searched=0, found=0, duplicates=0, outside=0,
+             unknown_time=0, confirmed=0, planned=0, sampled=0, cached=0, empty=0, failed=0)
+    dump(quality, q)
+    items, seen, comments, raw = [], set(), {}, []
+    result = dict(items=items, comments=comments, raw_notes=raw, quality=q)
     try:
+        api = factory()
         api.bootstrap()
-        print("bootstrap ok")
-    except Exception as e:
-        print(f"bootstrap failed (continue): {e}")
+        q["stage"] = "search"
+        for kw in KEYWORDS:
+            ok, msg, notes = api.search_some_note(kw, require_num=40, sort_type_choice=0, note_time=2)
+            if not ok:
+                raise RuntimeError(msg)
+            q["searched"] += 1
+            raw.extend(notes)
+            q["found"] += len(notes)
+            for note in notes:
+                it = norm_note(note)
+                nid = it["id"]
+                if not nid or (is_person_kw(kw) and not person_hit(kw, it["title"])):
+                    continue
+                if nid in seen:
+                    q["duplicates"] += 1
+                    continue
+                seen.add(nid)
+                stamp = timestamp(it["time_raw"])
+                if stamp and not window.contains(stamp):
+                    q["outside"] += 1
+                    continue
+                q["confirmed" if stamp else "unknown_time"] += 1
+                it.update(keyword=kw, time_status="confirmed" if stamp else "unknown",
+                          url=f"https://www.xiaohongshu.com/explore/{nid}")
+                if it["xsec_token"]:
+                    it["url"] += f"?xsec_token={it['xsec_token']}&xsec_source=pc_search"
+                items.append(it)
+        if not items:
+            q["status"] = "no_candidates"
+        else:
+            q["stage"] = "comments"
+            top = sorted((it for it in items if it["comments"] and it["xsec_token"]),
+                         key=lambda it: -it["comments"])[:limit]
+            q["planned"] = len(top)
+            with closing(Cache(folder / "xhs_samples.sqlite")) as cache:
+                for it in top:
+                    rows = cache.read(it)
+                    if rows is None:
+                        try:
+                            rows = sample(api, it)
+                        except Exception:
+                            q["failed"] += 1
+                            raise
+                        cache.store(it, rows)
+                        q["sampled" if rows else "empty"] += 1
+                        time.sleep(1.5 + random.random())
+                    else:
+                        q["cached"] += 1
+                    comments[it["id"]] = rows
+            q["stage"] = "save"
+            q["status"] = "ok"
+            records = [dict(platform="xiaohongshu", id=i["id"], url=i["url"].split("?")[0], author=i["author"],
+                            time=i["time_raw"], title_or_text=i["title"][:500], likes=i["likes"],
+                            comments=i["comments"], shares=i["shares"], collects=i["collects"],
+                            topic_hint=i["type"]) for i in items]
+            publish(folder / "xhs_items.csv", lambda path: write_items_csv("xhs", records, path))
+            dump(folder / "xhs_raw.json", result)
+    except (Exception, SystemExit) as exc:
+        q.update(status="partial" if items else "failed", reason=reason(exc))
+    if q["status"] != "ok" and items:
+        dump(folder / "xhs_partial.json", result)
+    q["finished"] = datetime.now(CST).isoformat()
+    dump(quality, q)
+    print("小红书采集", q)
+    return 0 if q["status"] == "ok" else 2
 
-    items, seen = [], set()
-    for kw in KEYWORDS:
-        success, msg, notes = api.search_some_note(
-            kw, require_num=40, sort_type_choice=0, note_time=2)  # 一周内
-        print(f"[{kw}] search: success={success} msg={msg} n={len(notes)}")
-        if not success and not notes:
-            # 退而求其次：不带时间筛选，取最新排序，手动筛
-            success, msg, notes = api.search_some_note(
-                kw, require_num=40, sort_type_choice=1)
-            print(f"[{kw}] fallback search: success={success} msg={msg} n={len(notes)}")
-        for n in notes or []:
-            it = norm_note(n)
-            # 人物关键词消歧：同名人条目丢弃
-            if is_person_kw(kw) and not person_hit(kw, it["title"]):
-                continue
-            if it["id"] and it["id"] in seen:
-                continue
-            seen.add(it["id"])
-            it["keyword"] = kw
-            items.append(it)
-    for it in items:
-        nid = it["id"]
-        tok = it["xsec_token"]
-        if nid and tok:
-            it["url"] = (f"https://www.xiaohongshu.com/explore/{nid}"
-                         f"?xsec_token={tok}&xsec_source=pc_search")
 
-    # 评论：点赞数最高的若干篇
-    comments_map = {}
-    top = sorted([it for it in items if it["id"] and it["xsec_token"]
-                  and it["comments"] > 0],
-                 key=lambda x: x["comments"], reverse=True)[:COMMENT_TOP_N]
-    for it in top:
-        try:
-            ok, m, clist = api.get_note_all_out_comment(it["id"], it["xsec_token"])
-            comments_map[it["id"]] = [
-                {
-                    "text": (c.get("content") or ""),
-                    "user": ((c.get("user_info") or {}).get("nick_name")
-                             or (c.get("user_info") or {}).get("nickname") or ""),
-                    "likes": c.get("like_count", 0),
-                }
-                for c in (clist or [])[:60]
-            ]
-            print(f"  comments {it['id']}: {len(comments_map[it['id']])}")
-        except Exception as e:
-            print(f"  comment err {it['id']}: {e}")
-        time.sleep(1.5 + random.random())
-
-    # 保存原始 + 规整
-    save_json("xhs_raw.json", {"items": items, "comments": comments_map,
-                               "raw_notes": notes})
-    rows = [{
-        "platform": "xiaohongshu", "id": it["id"], "url": it["url"],
-        "author": it["author"], "time": it["time_raw"],
-        "title_or_text": it["title"][:500],
-        "likes": it["likes"], "comments": it["comments"],
-        "shares": it["shares"], "collects": it["collects"], "topic_hint": it["type"],
-    } for it in items]
-    write_items_csv("xhs", rows)
-    print(f"DONE xhs: {len(items)} items, comments for {len(comments_map)}")
+def main():
+    parser = argparse.ArgumentParser(description="小红书候选采集（搜索范围为平台近一周）")
+    add_options(parser)
+    parser.add_argument("--comment-top", type=int, default=COMMENT_TOP_N, choices=range(16))
+    args = parse_window(parser)
+    return run(args.window, Path(DATA), client, args.comment_top)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
