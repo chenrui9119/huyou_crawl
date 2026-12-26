@@ -94,6 +94,7 @@ class Feed:
     pics: list[str] = field(default_factory=list)
     comment_count: int = 0
     repost_count: int = 0
+    exposure_count: int = 0
     is_top: bool = False
     anonymous: bool = False
     published_at: str | None = None
@@ -122,6 +123,7 @@ class Feed:
             pics=_pic_urls(data.get("picFeed")),
             comment_count=_maybe_int(data.get("commentCount")) or 0,
             repost_count=_maybe_int(data.get("repostCount")) or 0,
+            exposure_count=_maybe_int(data.get("exposureCount")) or 0,
             is_top=bool(_maybe_int(data.get("isTopFeed"))),
             anonymous=bool(data.get("anonymous")),
             published_at=_ms_to_iso(publish_ms) if publish_ms else None,

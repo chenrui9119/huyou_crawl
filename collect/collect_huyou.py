@@ -222,12 +222,12 @@ def save(args, circle_info: dict, feeds: list[dict], comments: dict[str, list[di
     with items_path.open("w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(["feed_id", "published_at", "author", "anonymous", "text",
-                    "pic_count", "comment_count", "repost_count", "url"])
+                    "pic_count", "comment_count", "repost_count", "exposure_count", "url"])
         for f in feeds:
             w.writerow([f["feed_id"], f.get("published_at") or "", f.get("author", ""),
                         f.get("anonymous", False), f.get("text", ""),
                         len(f.get("pics") or []), f.get("comment_count", 0),
-                        f.get("repost_count", 0), f.get("url", "")])
+                        f.get("repost_count", 0), f.get("exposure_count", 0), f.get("url", "")])
 
     cmts_path = out / "huyou_comments.csv"
     with cmts_path.open("w", newline="", encoding="utf-8-sig") as fh:
