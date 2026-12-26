@@ -3,6 +3,8 @@
 用法: python collect_weibo2.py
 输出: data/weibo2_raw.json（覆盖 v1 结果）
 """
+import argparse
+from datetime import datetime
 import html as htmllib
 import json
 import os
@@ -15,19 +17,17 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import load_cookie, cookie_header, strip_html, save_json  # noqa: E402
-from common import WINDOW_START, NOW, is_person_kw, person_hit  # noqa: E402
+from report_window import CST, add_options, parse_window, weibo_stamp
+from common import is_person_kw, person_hit  # noqa: E402
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36")
 KEYWORDS = [k.strip() for k in os.environ.get("YUQING_KEYWORDS", "XX大学").split(",") if k.strip()]
-START, END = WINDOW_START.date().isoformat(), NOW.date().isoformat()
 MAX_PAGES = 6
-
-cookie = cookie_header(load_cookie("weibo"))
 
 SESS = requests.Session()
 SESS.proxies = {"http": "http://127.0.0.1:7890", "https": "http://127.0.0.1:7890"}
-SESS.headers.update({"User-Agent": UA, "Cookie": cookie,
+SESS.headers.update({"User-Agent": UA,
                      "Accept-Language": "zh-CN,zh;q=0.9"})
 
 
@@ -133,12 +133,18 @@ def fetch_hot_queries(kw):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="微博桌面搜索")
+    add_options(parser)
+    window = parse_window(parser).window
+    start, end = window.start.date(), window.end.date()
+    SESS.headers["Cookie"] = cookie_header(load_cookie("weibo"))
+    unknown = 0
     all_items, seen = [], set()
     filtered = 0
     for kw in KEYWORDS:
         for page in range(1, MAX_PAGES + 1):
             u = ("https://s.weibo.com/weibo?q=" + urllib.parse.quote(kw)
-                 + f"&timescope=custom:{START}:{END}&page={page}")
+                 + f"&timescope=custom:{start}:{end}&page={page}")
             try:
                 html = get(u)
             except Exception as e:
@@ -146,11 +152,20 @@ def main():
                 break
             cards = parse_cards(html)
             new = 0
+            unseen = False
+            now = datetime.now(CST)
             for c in cards:
                 key = c["id"] or c["text"][:40]
                 if key in seen:
                     continue
                 seen.add(key)
+                unseen = True
+                stamp = weibo_stamp(c["time_raw"], now)
+                if stamp is None:
+                    unknown += 1
+                    continue
+                if not window.contains(stamp):
+                    continue
                 c["keyword"] = kw
                 # 人物关键词消歧：同名人条目丢弃
                 if is_person_kw(kw) and not person_hit(kw, c["text"]):
@@ -159,7 +174,7 @@ def main():
                 all_items.append(c)
                 new += 1
             print(f"[{kw}] p{page}: +{new} (total {len(all_items)})")
-            if new == 0:
+            if not unseen:
                 break
             time.sleep(1.5 + random.random())
 
@@ -186,7 +201,7 @@ def main():
                                   "hot_queries": hot})
     print(f"DONE weibo2: {len(all_items)} items, comments {len(comments)}, "
           f"hot_queries {sum(len(v) for v in hot.values())}, "
-          f"person-filtered {filtered}")
+          f"person-filtered {filtered}, unknown-time {unknown}")
 
 
 if __name__ == "__main__":

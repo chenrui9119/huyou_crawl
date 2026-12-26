@@ -9,11 +9,13 @@ import sys
 import json
 import time
 import random
+from pathlib import Path
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO = os.path.join(BASE, "repos", "Spider_XHS")
 sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+LAUNCH_DIR = Path.cwd()
 os.chdir(REPO)
 
 from common import load_cookie, cookie_header  # noqa: E402
@@ -39,16 +41,35 @@ m.XHS_Apis.bootstrap = _lenient
 
 def main():
     filename = os.getenv("YUQING_XHS_IDS_FILE", os.path.join(BASE, "data", "xhs_ids.json"))
+    filename = LAUNCH_DIR / Path(filename).expanduser()
     if not os.path.isfile(filename):
         raise SystemExit("请先配置 data/xhs_ids.json 或 YUQING_XHS_IDS_FILE")
     with open(filename, encoding="utf-8") as source:
         picks = json.load(source)
     if not isinstance(picks, list) or not picks or not all(isinstance(i, str) and i.strip() for i in picks):
         raise SystemExit("请提供非空的笔记 ID 字符串数组")
+    data_dir = Path(BASE) / "data"
+    sources = [data_dir / "xhs_raw.json", data_dir / "xhs_raw_am.json"]
+    if os.getenv("YUQING_XHS_RAW_FILE"):
+        sources = [LAUNCH_DIR / Path(os.environ["YUQING_XHS_RAW_FILE"]).expanduser()]
+    byid = {}
+    for source in sources:
+        if not source.is_file():
+            continue
+        with source.open(encoding="utf-8") as stream:
+            items = json.load(stream)["items"]
+        if items:
+            if source != sources[0]:
+                print("当前搜索结果为空，使用本地备用快照，登录信息可能已过期")
+            byid = {i["id"]: i for i in items}
+            break
+    matches = sum(nid in byid for nid in picks)
+    print(f"候选匹配 {matches}/{len(picks)}")
+    if not matches:
+        print("没有匹配的候选笔记，保留原有结果")
+        return
     auth = XHSPcAuth.from_cookie(cookie_header(load_cookie("xhs")))
     api = m.XHS_Apis(auth)
-    raw = json.load(open(os.path.join(BASE, "data", "xhs_raw.json")))
-    byid = {i["id"]: i for i in raw["items"]}
     out = {}
     for index, nid in enumerate(picks, 1):
         it = byid.get(nid)

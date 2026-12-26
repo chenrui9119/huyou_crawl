@@ -26,12 +26,13 @@ import json
 import sys
 import time
 from dataclasses import asdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from report_window import add_options, parse_window
 from huyou_lib import HuyouAPI, HuyouError, HuyouSession  # noqa: E402
 
 
@@ -43,7 +44,7 @@ def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="狐友圈子采集：帖子+评论+楼中楼")
     p.add_argument("--circle", default=None, help="圈子名（一般为学校名，如 --circle 某某大学）")
     p.add_argument("--circle-id", default=None, help="直接指定 circle_id（跳过搜索）")
-    p.add_argument("--days", type=float, default=0, help="只采最近 N 天（0=全量）")
+    add_options(p)
     p.add_argument("--max-pages", type=int, default=0, help="帖子最多翻多少页（0=不限，调试用）")
     p.add_argument("--no-comments", action="store_true", help="不采评论")
     p.add_argument("--comment-max-pages", type=int, default=5, help="每帖评论最多翻几页（每页20条）")
@@ -52,15 +53,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--workers", type=int, default=3, help="评论阶段并发数")
     p.add_argument("--cookie", default=str(ROOT / "cookies" / "huyou.json"))
     p.add_argument("--out-dir", default=str(ROOT / "data"))
-    return p.parse_args()
+    return parse_window(p, allow_full=True)
 
 
 def fetch_feeds(api: HuyouAPI, circle_id: str, args) -> list[dict]:
     """倒序翻页拉帖子，按分数游标推进；支持按天数截止。"""
-    cutoff = None
-    if args.days > 0:
-        cutoff = (datetime.now() - timedelta(days=args.days)).timestamp()
-
+    window = args.window
+    unknown = 0
     feeds: dict[str, dict] = {}
     cursor = 0
     page_no = 0
@@ -78,18 +77,23 @@ def fetch_feeds(api: HuyouAPI, circle_id: str, args) -> list[dict]:
             break
 
         new_cnt = 0
-        oldest = None
+        regular_times = []
         for f in page.items:
-            d = asdict(f)
+            if window:
+                if not f.published_at:
+                    unknown += 1
+                    continue
+                stamp = datetime.fromisoformat(f.published_at)
+                if not f.is_top:
+                    regular_times.append(stamp)
+                if not window.contains(stamp):
+                    continue
             if f.feed_id not in feeds:
-                feeds[f.feed_id] = d
+                feeds[f.feed_id] = asdict(f)
                 new_cnt += 1
-            ts = f.score if isinstance(f.score, (int, float)) else None
-            if ts is not None and (oldest is None or ts < oldest):
-                oldest = ts
         log(f"  第{page_no}页：{len(page.items)}条（新增{new_cnt}），累计{len(feeds)}，hasMore={page.has_more}")
 
-        stop_early = cutoff and oldest and oldest < cutoff * 1000
+        stop_early = window and regular_times and max(regular_times) < window.start
         if stop_early or not page.items or not page.has_more:
             break
         if page.next_cursor is None or page.next_cursor == cursor:
@@ -99,6 +103,8 @@ def fetch_feeds(api: HuyouAPI, circle_id: str, args) -> list[dict]:
             break
         time.sleep(args.sleep)
 
+    if unknown:
+        log(f"跳过 {unknown} 条缺少有效时间的帖子")
     return list(feeds.values())
 
 
