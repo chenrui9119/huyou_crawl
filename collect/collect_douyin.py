@@ -3,6 +3,7 @@
 用法: python collect_douyin.py
 输出: data/douyin_raw.json, data/douyin_items.csv
 """
+import argparse
 import json
 import os
 import sys
@@ -19,8 +20,9 @@ os.environ.setdefault("https_proxy", "http://127.0.0.1:7890")
 os.environ.setdefault("http_proxy", "http://127.0.0.1:7890")
 
 from common import (load_cookie, cookie_header, parse_proxy, write_items_csv,
-                    save_json, WINDOW_START, is_person_kw, person_hit)  # noqa: E402
+                    save_json, is_person_kw, person_hit)  # noqa: E402
 
+from report_window import CST, add_options, parse_window
 from dy_apis.douyin_api import DouyinAPI  # noqa: E402  (先导入，避免 builder.auth 循环依赖)
 from builder.auth import DouyinAuth  # noqa: E402
 
@@ -35,7 +37,7 @@ def norm_work(w):
     stats = a.get("statistics") or {}
     author = a.get("author") or {}
     ct = a.get("create_time")
-    dt = datetime.fromtimestamp(ct) if ct else None
+    dt = datetime.fromtimestamp(ct, CST) if ct else None
     return {
         "platform": "douyin",
         "id": a.get("aweme_id", ""),
@@ -77,7 +79,7 @@ def fetch_comments_bounded(auth, url, max_pages=3):
     return out
 
 
-def main():
+def main(window=None):
     cookie = cookie_header(load_cookie("douyin"))
     auth = DouyinAuth.open(cookie, login_type="cookie", bootstrap_creator=False)
     print("auth ok, msToken:", bool(auth.msToken))
@@ -99,6 +101,9 @@ def main():
                 if not w.get("aweme_info"):
                     continue
                 item = norm_work(w)
+                if window and (not item["create_ts"] or not window.contains(
+                        datetime.fromtimestamp(item["create_ts"], CST))):
+                    continue
                 # 人物关键词消歧：同名人条目丢弃
                 if is_person_kw(kw) and not person_hit(kw, item["title_or_text"]):
                     continue
@@ -135,4 +140,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="抖音近一周搜索，按发布时间筛选")
+    add_options(parser)
+    main(parse_window(parser).window)

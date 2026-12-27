@@ -1,10 +1,11 @@
 """Local reporting and bounded comment samples. No credentials in status files."""
 import json
+import re
 import os
 import sqlite3
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from report_window import CST, local_date
@@ -28,10 +29,11 @@ def dump(path, obj):
 def reason(error):
     text = str(error).lower()
     for code, markers in [
+        ("week_filter", ("week_filter_required",)),
         ("permission_denied", ("没有权限", "无权限", "无权访问", "权限不足", "没有访问权限",
                                "permission denied", "access denied", "forbidden")),
         ("restricted", ("验证", "频繁", "风控", "限制", "captcha", "429", "403")),
-        ("login", ("登录已过期", "登录过期", "未登录", "登录失效", "重新登录", "请登录", "401", "login required", "not logged in")),
+        ("login", ("登录后查看搜索结果", "手机号登录", "登录已过期", "登录过期", "未登录", "登录失效", "重新登录", "请登录", "401", "login required", "not logged in")),
         ("network", ("timeout", "connection", "超时")),
     ]:
         if any(m in text for m in markers):
@@ -85,3 +87,26 @@ class Cache:
 
     def close(self):
         self.db.close()
+
+def card_status(label, observed, window):
+    """Use bounds for rounded labels, never report an invented publishing hour."""
+    match = re.fullmatch(r"(\d+)(分钟|小时|天)前", label)
+    if match:
+        n = int(match[1])
+        step = timedelta(minutes={"分钟": 1, "小时": 60, "天": 1440}[match[2]])
+        low, high = observed - (n + 1) * step, observed - n * step
+        if match[2] == "天":
+            midnight = high.replace(hour=0, minute=0, second=0, microsecond=0)
+            low, high = min(low, midnight), max(high, midnight + step)
+    elif re.fullmatch(r"(昨天|今天|前天) *[0-2]?[0-9]:[0-5][0-9]", label):
+        day = observed - timedelta(days={"今天": 0, "昨天": 1, "前天": 2}[label[:2]])
+        hour, minute = map(int, label[2:].strip().split(":"))
+        if hour > 23:
+            return "unknown"
+        low = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        high = low + timedelta(minutes=1)
+    else:
+        return "unknown"
+    if low >= window.end or high <= window.start:
+        return "outside"
+    return "confirmed" if low >= window.start and high <= window.end else "unknown"

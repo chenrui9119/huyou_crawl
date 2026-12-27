@@ -101,9 +101,10 @@ class Platforms(unittest.TestCase):
             import collect_douyin as dy
         save = Mock()
         fake = Mock()
-        fake.search_general_work.return_value = {"data": [{"aweme_info": {"aweme_id": "demo"}}]}
+        fake.search_general_work.return_value = {"data": [{"aweme_info": {"aweme_id": "demo", "create_time": self.window.start.timestamp()}},
+            {"aweme_info": {"aweme_id": "late", "create_time": self.window.end.timestamp()}}]}
         with patch.multiple(dy, KEYWORDS=["demo"], DouyinAPI=fake, DouyinAuth=Mock(),
                             load_cookie=Mock(return_value={}), is_person_kw=Mock(return_value=False),
                             save_json=save, write_items_csv=Mock()), patch.object(dy.time, "sleep"):
-            dy.main()
+            dy.main(self.window)
         self.assertEqual(len(save.call_args.args[1]["items"]), 1)

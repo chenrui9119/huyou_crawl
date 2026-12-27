@@ -31,12 +31,24 @@ class Reports(unittest.TestCase):
     def test_defaults(self):
         w = self.window()
         self.assertEqual(w, self.window("--days", "7", full=True))
-        self.assertEqual(w.end.hour, 8)
+        self.assertEqual(w.end.hour, 12)
         self.assertEqual(w.end - w.start, timedelta(days=7))
         self.assertTrue(w.contains(w.start))
         self.assertFalse(w.contains(w.end))
         self.assertIsNone(self.window(full=True))
         self.assertIsNone(self.window("--days", "0", full=True))
+
+    def test_sunday_noon_across_year(self):
+        self.now = datetime(2027, 1, 3, 12, 0, tzinfo=CST)
+        w = self.window("--days", "7")
+        self.assertEqual(w.start, datetime(2026, 12, 27, 12, 0, tzinfo=CST))
+        self.assertTrue(w.contains(w.start))
+        self.assertFalse(w.contains(self.now))
+
+    def test_comment_cutoff(self):
+        w = self.window()
+        rows = [{"created_at": t} for t in (w.start.isoformat(), w.end.isoformat(), "")]
+        self.assertEqual(hy.window_comments({"a": rows}, w)["a"], rows[:1])
 
     def test_overrides(self):
         os.environ["YUQING_CUTOFF"] = "18:30"
@@ -49,7 +61,7 @@ class Reports(unittest.TestCase):
         self.assertEqual(self.window("--end", "2025-01-01", full=True).end.hour, 0)
 
     def test_weibo_labels(self):
-        self.assertEqual(weibo_stamp("12月27日 08:00", self.now), self.window().start)
+        self.assertEqual(weibo_stamp("12月26日 12:00", self.now), self.window().start)
         self.assertEqual(weibo_stamp("昨天 09:12", self.now).hour, 9)
         self.assertIsNone(weibo_stamp("", self.now))
 

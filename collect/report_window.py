@@ -21,7 +21,7 @@ def add_options(parser):
     parser.add_argument("--days", type=float, help="最近 N 天，可用小数，狐友 0 表示全量")
     parser.add_argument("--start", help="起点（含），北京时间 YYYY-MM-DD HH:MM")
     parser.add_argument("--end", help="终点（不含），同上，或 now")
-    parser.add_argument("--cutoff", help="每日截点 HH:MM，默认周报 08:00，滚动窗口用 now")
+    parser.add_argument("--cutoff", help="每日截点 HH:MM，默认周报 12:00，滚动窗口用 now")
 
 
 def local_date(value):
@@ -47,7 +47,7 @@ def resolve(args, *, allow_full=False, now=None):
     if end:
         stop = now if end == "now" else local_date(end)
     else:
-        cutoff = cutoff or ("08:00" if days == 7 else "now")
+        cutoff = cutoff or ("12:00" if days == 7 else "now")
         stop = now
         if cutoff != "now":
             clock = time.fromisoformat(cutoff)

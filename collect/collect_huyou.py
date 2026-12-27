@@ -209,6 +209,19 @@ def _comment_row(feed_id: str, c, parent_id: str = "") -> dict:
     }
 
 
+def window_comments(comments, window):
+    if not window:
+        return comments
+
+    def within(row):
+        try:
+            return window.contains(datetime.fromisoformat(row.get("created_at") or ""))
+        except (ValueError, TypeError):
+            return False
+
+    return {fid: [row for row in rows if within(row)] for fid, rows in comments.items()}
+
+
 def save(args, circle_info: dict, feeds: list[dict], comments: dict[str, list[dict]]) -> None:
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -276,7 +289,7 @@ def main() -> int:
     feeds.sort(key=lambda f: f.get("published_at") or "", reverse=True)
     log(f"帖子共 {len(feeds)} 条")
 
-    comments = fetch_comments(api, feeds, args)
+    comments = window_comments(fetch_comments(api, feeds, args), args.window)
     total_c = sum(len(v) for v in comments.values())
     log(f"评论共 {total_c} 条")
 

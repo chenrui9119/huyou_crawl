@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """把三平台原始数据汇成可读摘要，供撰写简报。"""
-import json, os
+import json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.chdir(ROOT)
 out = []
@@ -44,19 +44,31 @@ for mid, cs in dy.get("comments", {}).items():
     for c in cs[:12]:
         out.append(f"  - [{c.get('likes')}赞] {c.get('user','')}: {c.get('text','')[:100]}")
 # 小红书
-quality = read_data("xhs_quality", {"status": "invalid"}) if os.path.exists("data/xhs_quality.json") else {}
+browser = "--browser-page" in sys.argv
+prefix = "browser_check/" if browser else ""
+quality = read_data(prefix + "xhs_quality", {"status": "invalid"})
+if browser and (quality.get("source") != "browser" or quality.get("filter") != "week"):
+    quality = {"status": "invalid"}
 if quality and quality.get("status") != "ok":
     out.append(f"\n# 小红书 本次未完成（{quality.get('status')}），不引用旧快照")
 else:
-    xh = read_data("xhs_raw", {"items": [], "missing": True})
+    xh = read_data(prefix + "xhs_raw", {"items": [], "missing": True})
+    if xh.get("quality", {}).get("started") != quality.get("started"):
+        out.append("⚠ 小红书快照与本次任务不符，已排除")
+        xh = {"items": [], "missing": True}
     confirmed = [it for it in xh["items"] if it.get("time_status") == "confirmed"]
     if not xh.get("missing"):
         out.append(f"\n# 小红书 窗口内确认 {len(confirmed)} 条，时间待核 {len(xh['items']) - len(confirmed)} 条")
-    if quality:
+    if browser:
+        out.append("前台卡片样本，未采集评论、收藏及作者信息，缺失值不作零统计。")
+    elif quality:
         out.append(f"采集于 {quality.get('started')}，评论仅为首屏样本，缓存复用 {quality.get('cached', 0)} 篇")
     for it in sorted(xh["items"], key=lambda x: -(x["likes"] + x["comments"])):
         label = it["time_raw"] if it.get("time_status") == "confirmed" else "时间待核"
         url = it.get("url", "").split("?")[0]
+        if browser:
+            out.append(f"\n[{label}] {it['title']} | 赞{it['likes']}\n  URL: {url}")
+            continue
         out.append(f"\n[{label}] {it['title']} | {it['author']} | 赞{it['likes']} 评{it['comments']} 藏{it['collects']}\n  {it.get('desc','')[:200]}\n  URL: {url}")
         for c in xh.get("comments", {}).get(it["id"], [])[:15]:
             out.append(f"  - [{c.get('likes')}赞] {c.get('user','')}: {c.get('text','')[:100]}")
