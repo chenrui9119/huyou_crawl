@@ -92,4 +92,5 @@ class Reports(unittest.TestCase):
             hy.save(args, {}, feeds, {})
             with (Path(tmp) / "huyou_items.csv").open(encoding="utf-8-sig") as f:
                 self.assertEqual(next(csv.DictReader(f))["exposure_count"], "42")
-        self.assertEqual(Feed.from_api({}).exposure_count, 0)
+        self.assertIsNone(Feed.from_api({}).exposure_count)
+        self.assertEqual(Feed.from_api({"exposureCount": 0}).exposure_count, 0)

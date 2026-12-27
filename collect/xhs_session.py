@@ -11,6 +11,7 @@ from xhs_quality import dump
 PAGE = """(() => {
  const text = document.body.innerText;
  const cards = [...document.querySelectorAll('section.note-item')];
+ if (/扫码验证身份|请完成安全验证|访问受限|请通过验证/.test(text)) return {blocked:'安全验证'};
  const blocked = ['登录后查看搜索结果','手机号登录','请完成验证','安全验证','没有权限访问','访问频繁']
    .find(label => text.split('\\n').some(line => line.trim() === label));
  if (blocked) return {blocked};
@@ -25,7 +26,7 @@ PAGE = """(() => {
 })()"""
 
 
-def open_page(keyword, weekly=False):
+def open_page(keyword, weekly=False, visit=None):
     import websocket
     with urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3) as stream:
         tabs = json.load(stream)
@@ -52,6 +53,8 @@ def open_page(keyword, weekly=False):
             if not weekly or page.get("blocked"):
                 return page
             if not page["week"]:
+                read("document.querySelector('.filter')?.scrollIntoView({block:'center'}); true")
+                time.sleep(0.5)
                 point = read("""(() => {
                   const button = [...document.querySelectorAll('.filter')].find(e =>
                     e.offsetWidth && ['筛选','已筛选'].includes(e.innerText.trim()));
@@ -65,6 +68,8 @@ def open_page(keyword, weekly=False):
                     command("Input.dispatchMouseEvent", type="mouseMoved", **point)
                     time.sleep(0.8)
                     page = read(PAGE)
+            if visit and page.get("week"):
+                return visit(read, command, page)
             return page
     return None
 
