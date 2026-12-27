@@ -28,8 +28,10 @@ def dump(path, obj):
 def reason(error):
     text = str(error).lower()
     for code, markers in [
+        ("permission_denied", ("没有权限", "无权限", "无权访问", "权限不足", "没有访问权限",
+                               "permission denied", "access denied", "forbidden")),
         ("restricted", ("验证", "频繁", "风控", "限制", "captcha", "429", "403")),
-        ("login", ("登录", "过期", "401", "login")),
+        ("login", ("登录已过期", "登录过期", "未登录", "登录失效", "重新登录", "请登录", "401", "login required", "not logged in")),
         ("network", ("timeout", "connection", "超时")),
     ]:
         if any(m in text for m in markers):

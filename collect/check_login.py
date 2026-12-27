@@ -112,8 +112,15 @@ def main() -> int:
     raw = read_cookie_file("xhs")
     ck = "; ".join(re.findall(r"[A-Za-z0-9_]+=[^;]+", raw)[:60])
     st, note = probe("https://www.xiaohongshu.com/", ck)
-    results.append(("小红书", "OK" if st == "OK" else ("FAIL" if st == "FAIL" else "WARN"),
-                    expiry + st_cdp, f"首页探测：{note}；登录态以采集为准"))
+    detail = f"首页探测：{note}；首页状态不代表搜索权限"
+    try:
+        last = json.loads((COOKIES.parent / "data/xhs_quality.json").read_text())
+        if last.get("reason") in ("permission_denied", "restricted"):
+            st = "WARN"
+            detail += f"。上次任务受限（{last.get('started')}），请核实平台权限，勿重复扫码"
+    except (OSError, ValueError):
+        pass
+    results.append(("小红书", st, expiry + st_cdp, detail))
 
     # ---- 狐友：pchytk 在位即视为可用（经验一年），无可靠探测端点 ----
     hp = COOKIES / "huyou.json"
@@ -135,12 +142,12 @@ def main() -> int:
     print()
     if bad:
         names = "、".join(r[0] for r in bad)
-        print(f"结论：{names} 疑似失效 —— 请打开 360Chrome 登录对应平台，登录即自愈。")
+        print(f"结论：{names} 疑似失效 —— 请打开 360Chrome 登录对应平台，并确认状态。")
         return 1
     if warn:
         print(f"结论：{'、'.join(r[0] for r in warn)} 探测异常（可能只是网络/反爬），采集时再验证。")
         return 0
-    print("结论：全部正常。")
+    print("结论：首页及登录探测通过，未验证搜索权限。")
     return 0
 
 

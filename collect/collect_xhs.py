@@ -142,6 +142,9 @@ def run(window, folder, factory, limit):
             dump(folder / "xhs_raw.json", result)
     except (Exception, SystemExit) as exc:
         q.update(status="partial" if items else "failed", reason=reason(exc))
+        if q["reason"] == "permission_denied":
+            q["action"] = "平台拒绝访问，停止本轮。请通过平台官方渠道核实权限，无需重复扫码。"
+            print(q["action"])
     if q["status"] != "ok" and items:
         dump(folder / "xhs_partial.json", result)
     q["finished"] = datetime.now(CST).isoformat()

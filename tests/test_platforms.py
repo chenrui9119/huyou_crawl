@@ -70,6 +70,16 @@ class Platforms(unittest.TestCase):
         self.api.search_some_note.assert_called_once()
         self.api.get_note_out_comment.assert_not_called()
 
+    def test_search_permission(self):
+        self.api.search_some_note.return_value = False, "您当前登录的账号没有权限访问", []
+        q = self.collect()
+        self.assertEqual((q["stage"], q["reason"]), ("search", "permission_denied"))
+        self.assertIn("无需重复扫码", q["action"])
+        self.api.search_some_note.assert_called_once()
+        self.api.get_note_out_comment.assert_not_called()
+        self.assertEqual(x.reason("登录检查 timeout"), "network")
+        self.assertEqual(x.reason("登录已过期"), "login")
+
     def test_empty(self):
         self.api.search_some_note.return_value = True, "", []
         self.assertEqual(self.collect()["status"], "no_candidates")
