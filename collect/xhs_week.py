@@ -29,7 +29,7 @@ def rank(items, minimum, limit, keyword=""):
 def review(args, folder):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     items, details, positions = {}, {}, {}
-    quality = dict(status='running', start=args.window.start.isoformat(),
+    quality = dict(keyword=args.keyword, status='running', start=args.window.start.isoformat(),
                    end=args.window.end.isoformat(), started=datetime.now(CST).isoformat())
     def save():
         quality.update(unique=len(items), confirmed=sum(it["time_status"]=="confirmed"
@@ -115,7 +115,15 @@ def review(args, folder):
 
     try:
         quality["stage"]="filter"
-        result=open_page(args.keyword,True,visit)
+        if getattr(args, "opencli", False):
+            from xhs_opencli import search_tab
+            quality.update(source="opencli_browser", sort_requested="latest")
+            quality["stage"] = "opencli_search"
+            with search_tab(args.keyword) as tab:
+                quality["stage"] = "filter"
+                result = open_page(args.keyword, True, visit, target_id=tab)
+        else:
+            result=open_page(args.keyword,True,visit)
         if result is not True:
             raise RuntimeError((result or {}).get('blocked','week_filter_required'))
         quality["status"] = "ok" if items else "no_candidates"
@@ -135,10 +143,11 @@ def review(args, folder):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     add_options(parser)
+    parser.add_argument("--opencli", action="store_true", help="自动搜索最新、一周内并复核页面")
     parser.add_argument("--keyword",required=True)
     parser.add_argument("--rounds",type=int,choices=range(81),default=60)
     parser.add_argument("--top",type=int,choices=range(6),default=3)
     parser.add_argument("--min-likes",type=int,default=100)
     args=parse_window(parser)
-    directory=Path(DATA)/"weekly_review"/datetime.now(CST).strftime("%Y%m%d_%H%M%S")
+    directory=Path(DATA)/"weekly_review"/datetime.now(CST).strftime("%Y%m%d_%H%M%S_%f")
     raise SystemExit(review(args,directory))

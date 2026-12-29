@@ -26,11 +26,13 @@ PAGE = """(() => {
 })()"""
 
 
-def open_page(keyword, weekly=False, visit=None):
+def open_page(keyword, weekly=False, visit=None, *, target_id=None):
     import websocket
     with urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3) as stream:
         tabs = json.load(stream)
     for tab in tabs:
+        if target_id is not None and tab.get("id") != target_id:
+            continue
         if (tab.get("type") != "page" or not tab["title"].startswith(keyword + " - ")
                 or not tab["url"].startswith("https://www.xiaohongshu.com/search_result")):
             continue
