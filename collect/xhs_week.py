@@ -67,7 +67,7 @@ def review(args, folder):
                     continue
                 positions[nid] = position
                 items[nid] = dict(id=nid, title=it['title'], likes=it['likes'],
-                                  time_raw=it['time_raw'], time_status=status)
+                                  time_raw=it['time_raw'], time_status=status, observed=now.isoformat())
             quality["rounds"] = index
             save()
             stale = stale + 1 if before == len(items) else 0
@@ -133,6 +133,9 @@ def review(args, folder):
         quality.update(status="partial" if items else "failed",reason=reason(exc))
     quality["finished"]=datetime.now(CST).isoformat()
     save()
+    if quality.get("source") == "opencli_browser":
+        from xhs_history import archive
+        archive(dict(quality=quality, items=list(items.values()), details=details), DATA)
     print(quality)
     if quality["status"]!="ok":
         notify(folder,quality)

@@ -33,7 +33,18 @@ for mid, cs in d.get("comments", {}).items():
     for c in cs[:15]:
         out.append(f"  - [{c.get('likes')}赞] {c.get('user','')}: {c.get('text','')[:120]}")
 # 抖音
-dy = read_data("douyin_raw", {"items": [], "missing": True})
+unavailable = {"items": [], "missing": True}
+dy = unavailable
+if os.path.exists("data/douyin_quality.json"):
+    state = read_data("douyin_quality", {})
+    if isinstance(state, dict) and state.get("status") == "ok" and state.get("started"):
+        snapshot = read_data("douyin_raw", unavailable)
+        if snapshot.get("started") == state["started"]:
+            dy = snapshot
+    if dy is unavailable:
+        out.append("⚠ 抖音本次未完成或快照不符，不引用旧快照，请勿按零条统计")
+else:
+    dy = read_data("douyin_raw", unavailable)
 if not dy.get("missing"):
     out.append(f"\n\n# 抖音 {len(dy['items'])} 条")
 for it in sorted(dy["items"], key=lambda x: -x["likes"]):

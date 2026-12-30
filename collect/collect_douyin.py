@@ -4,7 +4,9 @@
 输出: data/douyin_raw.json, data/douyin_items.csv
 """
 import argparse
-import json
+import tempfile
+import shutil
+from pathlib import Path
 import os
 import sys
 import time
@@ -19,9 +21,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("https_proxy", "http://127.0.0.1:7890")
 os.environ.setdefault("http_proxy", "http://127.0.0.1:7890")
 
-from common import (load_cookie, cookie_header, parse_proxy, write_items_csv,
-                    save_json, is_person_kw, person_hit)  # noqa: E402
+from common import (load_cookie, cookie_header, DATA, write_items_csv,
+                    is_person_kw, person_hit)  # noqa: E402
 
+from xhs_quality import dump
 from report_window import CST, add_options, parse_window
 from dy_apis.douyin_api import DouyinAPI  # noqa: E402  (先导入，避免 builder.auth 循环依赖)
 from builder.auth import DouyinAuth  # noqa: E402
@@ -54,15 +57,34 @@ def norm_work(w):
     }
 
 
+class CollectionError(Exception):
+    """Only fixed diagnostic codes, never response bodies or cookies."""
+
+
+def checked_rows(response, field):
+    if not isinstance(response, dict):
+        raise CollectionError("invalid_response")
+    nil = response.get("search_nil_info") or {}
+    if (response.get("verify_check") or "verify_check" in str(nil)
+            or "验证" in str(response.get("status_msg", ""))):
+        raise CollectionError("verify_check")
+    if response.get("status_code", 0) not in (0, "0"):
+        raise CollectionError("api_error")
+    if nil:
+        raise CollectionError("search_nil_info")
+    rows = response.get(field)
+    if not isinstance(rows, list) or (not rows and response.get("has_more")):
+        raise CollectionError("invalid_" + field)
+    return rows
+
+
 def fetch_comments_bounded(auth, url, max_pages=3):
     comments, cursor = [], "0"
     for _ in range(max_pages):
-        try:
-            r = DouyinAPI.get_work_out_comment(auth, url, cursor)
-        except Exception as e:
-            print(f"  comment err: {e}")
-            break
-        batch = r.get("comments") or []
+        r = DouyinAPI.get_work_out_comment(auth, url, cursor)
+        batch = checked_rows(r, "comments")
+        if not batch and not comments:
+            raise CollectionError("empty_comments")
         comments.extend(batch)
         if r.get("has_more") != 1 or not batch:
             break
@@ -79,23 +101,23 @@ def fetch_comments_bounded(auth, url, max_pages=3):
     return out
 
 
-def main(window=None):
+def collect(window, quality, works, comments_map):
     cookie = cookie_header(load_cookie("douyin"))
     auth = DouyinAuth.open(cookie, login_type="cookie", bootstrap_creator=False)
     print("auth ok, msToken:", bool(auth.msToken))
 
-    seen, works = set(), []
+    seen = set()
     for kw in KEYWORDS:
       for sort_type, label in [("0", "综合"), ("2", "最新")]:
         offset, n = "0", 0
         while n < PER_SORT:
-            try:
-                res = DouyinAPI.search_general_work(
-                    auth, kw, sort_type, "7", offset)  # publish_time=7 一周内
-            except Exception as e:
-                print(f"[{kw}/{label}] search err: {e}")
-                break
-            data = res.get("data") or []
+            quality.update(stage="search", keyword=kw, sort=label, offset=offset)
+            res = DouyinAPI.search_general_work(auth, kw, sort_type, "7", offset)
+            data = checked_rows(res, "data")
+            if not data and offset == "0":
+                raise CollectionError("empty_first_page")
+            if data and not any(row.get("aweme_info") for row in data):
+                raise CollectionError("no_works")
             got = 0
             for w in data:
                 if not w.get("aweme_info"):
@@ -120,14 +142,16 @@ def main(window=None):
         time.sleep(2 + random.random() * 2)
 
     # 评论
-    comments_map = {}
+    if not works:
+        raise CollectionError("no_matches")
+    quality.update(stage="comments")
     top = sorted([w for w in works if (w["comments"] or 0) > 0],
                  key=lambda x: x["comments"], reverse=True)[:COMMENT_TOP_N]
     for w in top:
         comments_map[w["id"]] = fetch_comments_bounded(auth, w["url"])
         time.sleep(1.5 + random.random())
 
-    save_json("douyin_raw.json", {"items": works, "comments": comments_map})
+    quality.update(stage="publish")
     rows = [{
         "platform": "douyin", "id": w["id"], "url": w["url"],
         "author": w["author"], "time": w["time"],
@@ -135,11 +159,63 @@ def main(window=None):
         "likes": w["likes"], "comments": w["comments"],
         "shares": w["shares"], "collects": w["collects"], "topic_hint": "",
     } for w in works]
-    write_items_csv("douyin", rows)
-    print(f"DONE douyin: {len(works)} items, comments for {len(comments_map)}")
+    return rows
+
+
+def publish(folder, payload, rows, quality):
+    # Stage both outputs before replacing either. Publish the success marker last.
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        stage = Path(tmp)
+        raw, csv = "douyin_raw.json", "douyin_items.csv"
+        dump(stage / raw, payload)
+        write_items_csv("douyin", rows, path=stage / csv)
+        (stage / csv).chmod(0o600)
+        for name in (raw, csv):
+            if (folder / name).exists():
+                shutil.copy2(folder / name, stage / (name + ".old"))
+        replaced = []
+        try:
+            for name in (raw, csv):
+                os.replace(stage / name, folder / name)
+                replaced.append(name)
+            dump(folder / "douyin_quality.json", dict(quality, status="ok"))
+        except BaseException:
+            for name in reversed(replaced):
+                backup = stage / (name + ".old")
+                if backup.exists():
+                    os.replace(backup, folder / name)
+                else:
+                    (folder / name).unlink(missing_ok=True)
+            raise
+
+
+def main(window=None):
+    folder = Path(DATA)
+    marker = folder / "douyin_quality.json"
+    quality = dict(started=datetime.now(CST).isoformat(), status="running", stage="login")
+    dump(marker, quality)
+    works, comments = [], {}
+    payload = dict(started=quality["started"], items=works, comments=comments)
+    try:
+        rows = collect(window, quality, works, comments)
+        quality.update(count=len(works), finished=datetime.now(CST).isoformat())
+        publish(folder, payload, rows, quality)
+    except (Exception, SystemExit) as exc:
+        reason = str(exc) if isinstance(exc, CollectionError) else type(exc).__name__
+        if "验证" in str(exc):
+            reason = "verify_check"
+        quality.update(status="partial" if works else "failed", reason=reason,
+                       count=len(works), finished=datetime.now(CST).isoformat())
+        dump(marker, quality)
+        if works:
+            dump(folder / "douyin_partial.json", dict(payload, quality=quality))
+        print("抖音采集未完成，保留上次快照", quality)
+        return 2
+    print(f"DONE douyin: {len(works)} items, comments for {len(comments)}")
+    return 0
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="抖音近一周搜索，按发布时间筛选")
     add_options(parser)
-    main(parse_window(parser).window)
+    raise SystemExit(main(parse_window(parser).window))

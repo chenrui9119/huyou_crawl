@@ -99,12 +99,68 @@ class Platforms(unittest.TestCase):
     def test_douyin(self):
         with patch.object(os, "chdir"):
             import collect_douyin as dy
-        save = Mock()
         fake = Mock()
         fake.search_general_work.return_value = {"data": [{"aweme_info": {"aweme_id": "demo", "create_time": self.window.start.timestamp()}},
             {"aweme_info": {"aweme_id": "late", "create_time": self.window.end.timestamp()}}]}
         with patch.multiple(dy, KEYWORDS=["demo"], DouyinAPI=fake, DouyinAuth=Mock(),
                             load_cookie=Mock(return_value={}), is_person_kw=Mock(return_value=False),
-                            save_json=save, write_items_csv=Mock()), patch.object(dy.time, "sleep"):
-            dy.main(self.window)
-        self.assertEqual(len(save.call_args.args[1]["items"]), 1)
+                            DATA=self.folder), patch.object(dy.time, "sleep"):
+            self.assertEqual(dy.main(self.window), 0)
+        self.assertEqual(len(json.loads((self.folder/"douyin_raw.json").read_text())["items"]), 1)
+
+    def test_douyin_preserves_snapshot(self):
+        with patch.object(os, "chdir"):
+            import collect_douyin as dy
+        raw = self.folder / "douyin_raw.json"
+        csv = self.folder / "douyin_items.csv"
+        previous = b'{"items":[],"comments":{}}'
+        raw.write_bytes(previous)
+        csv.write_bytes(b"previous csv")
+        page = {"data": [{"aweme_info": {"aweme_id": "new",
+                "create_time": self.window.start.timestamp()}}]}
+        verify = {"status_code": 0, "data": [], "has_more": 0,
+                  "search_nil_info": {"search_nil_type": "verify_check"}}
+        commented = {"data": [{"aweme_info": dict(page["data"][0]["aweme_info"],
+                                               statistics={"comment_count": 3})}]}
+        replace = os.replace
+
+        def fail_csv(src, dest):
+            if Path(dest) == csv:
+                raise OSError("disk error")
+            replace(src, dest)
+
+        for reason, responses in [
+            ("empty_first_page", [{"data": []}]),
+            ("verify_check", [dict(page, has_more=1), verify]),
+            ("api_error", [page, {"status_code": 1}]),
+            ("invalid_data", [{}]),
+            ("TimeoutError", [commented, commented]),
+            ("OSError", [page, page]),
+        ]:
+            fake = Mock()
+            fake.search_general_work.side_effect = responses
+            fake.get_work_out_comment.side_effect = TimeoutError("private details")
+            with self.subTest(reason=reason), patch.multiple(
+                    dy, KEYWORDS=["demo"], DouyinAPI=fake, DouyinAuth=Mock(),
+                    load_cookie=Mock(return_value={}), is_person_kw=Mock(return_value=False),
+                    DATA=self.folder), patch.object(dy.time, "sleep"), patch.object(
+                    os, "replace", fail_csv if reason == "OSError" else replace):
+                self.assertEqual(dy.main(self.window), 2)
+                self.assertEqual(raw.read_bytes(), previous)
+                self.assertEqual(csv.read_bytes(), b"previous csv")
+                q = json.loads((self.folder / "douyin_quality.json").read_text())
+                self.assertEqual(q["reason"], reason)
+                self.assertNotIn("private details", str(q))
+                if reason == "verify_check":
+                    self.assertEqual(q["offset"], "1")
+                    self.assertEqual(fake.search_general_work.call_count, 2)
+                    self.assertEqual(q["status"], "partial")
+                    partial = json.loads((self.folder / "douyin_partial.json").read_text())
+                    self.assertEqual(partial["items"][0]["id"], "new")
+        dest = self.folder.parent / "collect"
+        dest.mkdir()
+        shutil.copy(ROOT / "collect/digest.py", dest)
+        subprocess.run([sys.executable, str(dest / "digest.py")], check=True)
+        text = (self.folder / "digest.md").read_text()
+        self.assertIn("抖音本次未完成", text)
+        self.assertNotIn("# 抖音 0 条", text)
