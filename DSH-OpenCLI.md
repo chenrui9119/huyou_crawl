@@ -51,3 +51,17 @@ Node.js 至少 20.18.1，本机测试为 22.22.1。使用项目虚拟环境及�
 items 只代表周内时间确认，写正式周报前仍需核实相关性。pending 不计入。
 检查 checks 中每天每词状态，退出码 2 表示有缺口或没有可确认的完整结果。
 本机调度由用户级 launchd 运行，按 Mac 当地时间每日 08:15、周日 09:00。
+
+## 双来源离线评估
+
+`collect/xhs_api.py` 仅回放本机已有的 `data/xhs_api/*/result.json`。例如
+`.venv/bin/python collect/xhs_api.py --replay-day 2026-12-31` 以当日 08:00 为终点，
+用原观察时刻重判时间并跨关键词比较 ID，输出 `data/xhs_history/replay/2026-12-31/comparison.json`。
+只在临时 SQLite 中合并，禁止把离线候选增量当作完整覆盖率。日报主通道只看 opencli_browser。
+旧历史库打开时将事务迁移，旧记录归为主通道，运行和样本主键包含 source。升级前备份数据库。
+
+`xhs_week.py` 的人工入口和 OpenCLI 共用本机文件锁及 `data/xhs_history/access.json`。
+按北京时间每天最多两次关键词任务，每词一次，不是 HTTP 请求计数。补充通道没有联网入口。
+退出码 3 表示停采、互斥或达到上限。登录、限制、异常中断等情况保持停采，跨日不自动解除。
+仅在用户核实并明确同意恢复后使用 `.venv/bin/python collect/xhs_guard.py --acknowledge-after-review`，
+只解除停采标记，保留当天次数。该锁不能约束其他机器、外部程序和独立旧脚本。

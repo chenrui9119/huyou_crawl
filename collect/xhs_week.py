@@ -27,6 +27,17 @@ def rank(items, minimum, limit, keyword=""):
 
 
 def review(args, folder):
+    from xhs_guard import attempt, Stopped
+    source = 'opencli_browser' if getattr(args, 'opencli', False) else 'manual_browser'
+    try:
+        with attempt(DATA, source, args.keyword, args.window.end) as outcome:
+            return _review(args, folder, outcome)
+    except Stopped as exc:
+        print(exc)
+        return 3
+
+
+def _review(args, folder, outcome):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     items, details, positions = {}, {}, {}
     quality = dict(keyword=args.keyword, status='running', start=args.window.start.isoformat(),
@@ -136,6 +147,7 @@ def review(args, folder):
     if quality.get("source") == "opencli_browser":
         from xhs_history import archive
         archive(dict(quality=quality, items=list(items.values()), details=details), DATA)
+    outcome.update(quality)
     print(quality)
     if quality["status"]!="ok":
         notify(folder,quality)

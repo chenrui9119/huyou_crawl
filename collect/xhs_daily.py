@@ -23,8 +23,8 @@ def daily(data, now):
         for path in sorted((data/'weekly_review').glob('*/review.json')):
             ingest(db, json.loads(path.read_text(encoding='utf8')))
         done = {k:(status,reason) for k,status,reason in db.execute(
-            'SELECT keyword,status,reason FROM runs WHERE stop=? ORDER BY started',
-            (end.isoformat(),))}
+            'SELECT keyword,status,reason FROM runs WHERE stop=? AND source=? ORDER BY started',
+            (end.isoformat(), 'opencli_browser'))}
         failed = False
         for key in keys:
             if key in done:
@@ -34,7 +34,8 @@ def daily(data, now):
                 folder = data/'weekly_review'/datetime.now(CST).strftime('%Y%m%d_%H%M%S_%f')
                 args = Namespace(keyword=key, window=Window(end-DAY,end), opencli=True,
                                  rounds=30, top=3, min_likes=100)
-                review(args, folder)
+                if review(args, folder) == 3:
+                    return 3
                 record = json.loads((folder/'review.json').read_text(encoding='utf8'))
                 ingest(db, record)
                 status = record['quality']['status']

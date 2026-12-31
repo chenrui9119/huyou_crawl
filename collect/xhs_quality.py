@@ -88,9 +88,9 @@ class Cache:
     def close(self):
         self.db.close()
 
-def card_status(label, observed, window):
+def card_bounds(label, observed):
     """Use bounds for rounded labels, never report an invented publishing hour."""
-    match = re.fullmatch(r"(\d+)(分钟|小时|天)前", label)
+    match = re.fullmatch(r"(\d{1,4})(分钟|小时|天)前", label)
     if match:
         n = int(match[1])
         step = timedelta(minutes={"分钟": 1, "小时": 60, "天": 1440}[match[2]])
@@ -102,10 +102,26 @@ def card_status(label, observed, window):
         day = observed - timedelta(days={"今天": 0, "昨天": 1, "前天": 2}[label[:2]])
         hour, minute = map(int, label[2:].strip().split(":"))
         if hour > 23:
-            return "unknown"
+            return None
         low = day.replace(hour=hour, minute=minute, second=0, microsecond=0)
         high = low + timedelta(minutes=1)
+    elif re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", label):
+        try:
+            low = local_date(label)
+        except ValueError:
+            return None
+        high = low + timedelta(days=1)
     else:
+        return None
+    return low, high
+
+
+def card_status(label, observed, window):
+    bounds = card_bounds(label, observed)
+    if not bounds:
+        return "unknown"
+    low, high = bounds
+    if low > observed:
         return "unknown"
     if low >= window.end or high <= window.start:
         return "outside"
